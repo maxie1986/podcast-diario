@@ -1,36 +1,36 @@
 # Veinte Minutos
 
-Podcast diario de unos 20 minutos sobre un tema distinto cada día.
+A daily podcast, about 20 minutes long, on a different topic every day. Episodes are in Spanish.
 
-- **Feed para apps de podcasts:** https://maxie1986.github.io/podcast-diario/feed.xml
-- **Página con los episodios:** https://maxie1986.github.io/podcast-diario/
+- **Feed for podcast apps:** https://maxie1986.github.io/podcast-diario/feed.xml
+- **Episode page:** https://maxie1986.github.io/podcast-diario/
 
-## Cómo funciona
+## How it works
 
-1. Una tarea programada escribe un guion en `episodes/` siguiendo [GUIA.md](GUIA.md) y lo pushea a `main`.
-2. La Action `.github/workflows/podcast.yml` convierte a MP3 los episodios nuevos (`scripts/generate_audio.py`) y publica cada uno como un release `ep-*`.
-3. La misma Action regenera `feed.xml` e `index.html` a partir de los releases (`scripts/build_feed.py`) y los publica en GitHub Pages.
+1. A scheduled task writes a script in `episodes/` following [GUIA.md](GUIA.md) and pushes it to `main`.
+2. The `.github/workflows/podcast.yml` Action converts new episodes to MP3 (`scripts/generate_audio.py`) and publishes each one as an `ep-*` release.
+3. The same Action rebuilds `feed.xml` and `index.html` from the releases (`scripts/build_feed.py`) and publishes them to GitHub Pages.
 
-Los MP3 se guardan como assets de releases, así el repo no crece con archivos de audio. Al publicar, los últimos 30 se copian al sitio de Pages (`audio/`) y el feed apunta ahí: GitHub sirve los assets de releases como `application/octet-stream` y Apple Podcasts no los reproduce.
+MP3s are stored as release assets, so the repo doesn't grow with audio files. On publish, the latest 30 are copied to the Pages site (`audio/`) and the feed points there: GitHub serves release assets as `application/octet-stream`, and Apple Podcasts won't play them.
 
-## Portadas
+## Cover art
 
-Cada episodio lleva su propia portada (`scripts/generate_cover.py`): una ilustración generada con Gemini a partir del título, la descripción y el topic, con el título encima. Usa la misma API key de Google (o el secret `GEMINI_API_KEY` si existe) y el modelo de la variable `IMAGE_MODEL` (default `gemini-2.5-flash-image`). Si la generación falla, arma una portada de plantilla, así el episodio nunca se queda sin imagen. Tipografía: Archivo Black (SIL Open Font License).
+Each episode gets its own cover (`scripts/generate_cover.py`): an illustration generated with Gemini from the title, description and topic, with the title overlaid. It uses the same Google API key (or the `GEMINI_API_KEY` secret if present) and the model set in the `IMAGE_MODEL` variable (default `gemini-2.5-flash-image`). If generation fails, it builds a template cover, so an episode is never left without an image. Typeface: Archivo Black (SIL Open Font License).
 
-Para probar una portada sin publicar nada: Actions → Prueba de portada → Run workflow.
+To test a cover without publishing anything: Actions → Prueba de portada (cover test) → Run workflow.
 
-## Voz
+## Voice
 
-Por defecto usa Google Cloud Text-to-Speech con la voz `es-US-Chirp3-HD-Charon` (secret `GOOGLE_TTS_API_KEY`; capa gratuita de 1 millón de caracteres por mes en voces Chirp 3 HD). Si Google falla, cae a [edge-tts](https://github.com/rany2/edge-tts). Las voces se cambian sin tocar código con variables del repo (Settings → Secrets and variables → Actions → Variables):
+By default it uses Google Cloud Text-to-Speech with the `es-US-Chirp3-HD-Charon` voice (`GOOGLE_TTS_API_KEY` secret; free tier of 1 million characters per month for Chirp 3 HD voices). If Google fails, it falls back to [edge-tts](https://github.com/rany2/edge-tts). Voices can be changed without touching code through repo variables (Settings → Secrets and variables → Actions → Variables):
 
-| Variable | Default | Ejemplo |
+| Variable | Default | Example |
 |---|---|---|
 | `GOOGLE_VOICE` | `es-US-Chirp3-HD-Charon` | `es-US-Chirp3-HD-Kore` |
 | `EDGE_VOICE` | `es-AR-TomasNeural` | `es-AR-ElenaNeural` |
 | `EDGE_RATE` | `+0%` | `+8%` |
 
-Para comparar voces o probar un episodio completo sin tocar el feed: Actions → Muestras de voces → Run workflow.
+To compare voices or test a full episode without touching the feed: Actions → Muestras de voces (voice samples) → Run workflow.
 
-## Regenerar un episodio
+## Regenerating an episode
 
-Borrar el release `ep-<nombre>` y su tag, y correr la Action a mano (Actions → Generar episodio y publicar feed → Run workflow).
+Delete the `ep-<name>` release and its tag, then run the Action manually (Actions → Generar episodio y publicar feed → Run workflow).
