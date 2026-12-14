@@ -8,7 +8,7 @@ on:
         default: "es-US-Chirp3-HD-Charon"
       voces_gemini:
         description: "Voces de Gemini TTS separadas por coma (cada una gasta 1 de los ~10 pedidos gratis del día)"
-        default: "Charon,Achird,Sadaltager,Sulafat"
+        default: "es-419-tutor-11"
       episodio:
         description: "Opcional: nombre de un episodio (sin .md) para generarlo completo con la voz del podcast"
         default: ""

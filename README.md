@@ -31,7 +31,7 @@ If Gemini fails or runs out of daily quota, the whole episode falls back to Chir
 
 | Variable | Default | Example |
 |---|---|---|
-| `GEMINI_VOICE` | `Charon` | `Achird` |
+| `GEMINI_VOICE` | `es-419-tutor-11` (Argentine accent) | `Charon` |
 | `GEMINI_TTS_MODEL` | `gemini-3.8-flash-tts` | `gemini-3.8-flash-lite-tts` |
 | `GEMINI_STYLE` | warm, relaxed podcast host | any description of tone and pace |
 | `GOOGLE_VOICE` | `es-US-Chirp3-HD-Charon` | `es-US-Chirp3-HD-Kore` |

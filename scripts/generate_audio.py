@@ -31,7 +31,7 @@ GOOGLE_VOICE = os.environ.get("GOOGLE_VOICE", "es-US-Chirp3-HD-Charon")
 # a propósito: ese proyecto tiene facturación (Cloud TTS la exige) y ahí Gemini cobra.
 GEMINI_KEY = os.environ.get("GEMINI_TTS_API_KEY", "").strip()
 GEMINI_MODEL = os.environ.get("GEMINI_TTS_MODEL", "").strip() or "gemini-3.8-flash-tts"
-GEMINI_VOICE = os.environ.get("GEMINI_VOICE", "").strip() or "Charon"
+GEMINI_VOICE = os.environ.get("GEMINI_VOICE", "").strip() or "es-419-tutor-11"
 GEMINI_STYLE = os.environ.get("GEMINI_STYLE", "").strip() or (
     "Conductor de un podcast de divulgación: cálido, cercano y relajado, "
     "como contándole algo interesante a un amigo que va manejando. "
