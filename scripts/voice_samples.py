@@ -1,7 +1,9 @@
-"""Genera muestras cortas con varias voces de Google Cloud TTS para compararlas.
+"""Genera muestras cortas con varias voces para compararlas.
 
-Toma el arranque del primer episodio, lo sintetiza con cada voz de VOICES y
-sube los MP3 al release "muestras-voces" (no afecta al feed).
+Toma el arranque del primer episodio, lo sintetiza con cada voz de VOICES
+(Google Cloud TTS) y de GEMINI_VOICES (Gemini TTS) y sube los MP3 al release
+"muestras-voces" (no afecta al feed). Con GEMINI_TTS_API_KEY además lista las
+voces en español de la biblioteca de Gemini, para elegir una con acento rioplatense.
 """
 
 import base64
@@ -10,6 +12,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -21,6 +24,7 @@ from generate_audio import parse_episode, to_speech_text  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 KEY = os.environ.get("GOOGLE_TTS_API_KEY", "").strip()
 VOICES = [v.strip() for v in os.environ.get("VOICES", "").split(",") if v.strip()]
+GEMINI_VOICES = [v.strip() for v in os.environ.get("GEMINI_VOICES", "").split(",") if v.strip()]
 TAG = "muestras-voces"
 SAMPLE_CHARS = 1400  # unos 80 segundos de audio
 
@@ -58,9 +62,30 @@ def synthesize(text: str, voice: str, out: Path) -> None:
         )
 
 
+def list_gemini_spanish_voices() -> None:
+    """Muestra en el log las voces en español de la biblioteca de Gemini (si la API lo permite)."""
+    query = "&".join(f"language_code={code}" for code in
+                     ("es-AR", "es-419", "es-US", "es-MX", "es-ES", "es"))
+    request = urllib.request.Request(
+        f"https://generativelanguage.googleapis.com/v1beta/voices?{query}&page_size=100",
+        headers={"x-goog-api-key": generate_audio.GEMINI_KEY},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            voices = json.load(response).get("voices", [])
+    except Exception as error:  # noqa: BLE001
+        print(f"::warning::No se pudieron listar las voces de Gemini: {error}")
+        return
+    print(f"::notice::{len(voices)} voces de Gemini en español")
+    for voice in voices:
+        fields = [voice.get(k) or voice.get(k.replace("_", "")) or "" for k in
+                  ("id", "display_name", "language_code", "accent", "gender", "description")]
+        print(" | ".join(str(f) for f in fields))
+
+
 def main() -> None:
-    if not KEY:
-        print("::error::Falta el secret GOOGLE_TTS_API_KEY (o está vacío)")
+    if not KEY and not generate_audio.GEMINI_KEY:
+        print("::error::Falta el secret GOOGLE_TTS_API_KEY o GEMINI_TTS_API_KEY")
         sys.exit(1)
     out_dir = ROOT / "build" / "muestras"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -73,11 +98,31 @@ def main() -> None:
         engine = generate_audio.synthesize(episode["body"], out)
         minutes = generate_audio.duration_seconds(out) / 60
         print(f"::notice::{engine} - {minutes:.1f} min - {out.stat().st_size // 1024} KB")
-        if not engine.startswith("Google"):
-            errors.append("Se usó edge-tts en lugar de Google")
+        if engine.startswith("edge-tts"):
+            errors.append("Se usó edge-tts en lugar de Google o Gemini")
         files.append(str(out))
-    text = sample_text() if VOICES and not episode_slug else ""
-    for voice in VOICES if not episode_slug else []:
+    text = sample_text() if (VOICES or GEMINI_VOICES) and not episode_slug else ""
+    if generate_audio.GEMINI_KEY and not episode_slug:
+        list_gemini_spanish_voices()
+    for index, voice in enumerate(GEMINI_VOICES if not episode_slug else []):
+        out = out_dir / f"muestra-gemini-{voice}.mp3"
+        try:
+            if index:
+                time.sleep(generate_audio.GEMINI_GAP_SECONDS)
+            with tempfile.TemporaryDirectory() as tmp:
+                wav = Path(tmp) / "muestra.wav"
+                generate_audio.gemini_request(text, wav, voice=voice)
+                subprocess.run(
+                    ["ffmpeg", "-y", "-loglevel", "error", "-i", str(wav),
+                     "-codec:a", "libmp3lame", "-b:a", "96k", str(out)],
+                    check=True,
+                )
+            files.append(str(out))
+            print(f"OK Gemini {voice}")
+        except Exception as error:  # noqa: BLE001
+            errors.append(f"Gemini {voice}: {error}")
+            print(f"::error::Gemini {voice}: {str(error).replace(chr(10), ' ')}")
+    for voice in VOICES if not episode_slug and KEY else []:
         out = out_dir / f"muestra-{voice}.mp3"
         try:
             synthesize(text, voice, out)

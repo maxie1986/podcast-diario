@@ -4,8 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       voices:
-        description: "Voces de Google separadas por coma"
-        default: "es-US-Chirp3-HD-Charon,es-US-Chirp3-HD-Puck,es-US-Chirp3-HD-Kore,es-US-Chirp3-HD-Aoede,es-ES-Chirp3-HD-Charon"
+        description: "Voces de Google Cloud (Chirp 3) separadas por coma"
+        default: "es-US-Chirp3-HD-Charon"
+      voces_gemini:
+        description: "Voces de Gemini TTS separadas por coma (cada una gasta 1 de los ~10 pedidos gratis del día)"
+        default: "Charon,Achird,Sadaltager,Sulafat"
       episodio:
         description: "Opcional: nombre de un episodio (sin .md) para generarlo completo con la voz del podcast"
         default: ""
@@ -19,7 +22,12 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GOOGLE_TTS_API_KEY: ${{ secrets.GOOGLE_TTS_API_KEY }}
+      GEMINI_TTS_API_KEY: ${{ secrets.GEMINI_TTS_API_KEY }}
+      GEMINI_TTS_MODEL: ${{ vars.GEMINI_TTS_MODEL }}
+      GEMINI_VOICE: ${{ vars.GEMINI_VOICE }}
+      GEMINI_STYLE: ${{ vars.GEMINI_STYLE }}
       VOICES: ${{ inputs.voices }}
+      GEMINI_VOICES: ${{ inputs.voces_gemini }}
       EPISODE: ${{ inputs.episodio }}
       GOOGLE_VOICE: ${{ vars.GOOGLE_VOICE || 'es-US-Chirp3-HD-Charon' }}
     steps:

@@ -1,7 +1,8 @@
 """Convierte a MP3 cada episodio de episodes/*.md que todavía no tenga release.
 
 Cada episodio se publica como un GitHub Release con tag ep-<nombre-del-archivo>
-y el MP3 adjunto. Usa Google Cloud TTS si hay GOOGLE_TTS_API_KEY y, si falla, edge-tts.
+y el MP3 adjunto. Orden de motores: Gemini TTS (si hay GEMINI_TTS_API_KEY),
+Google Cloud TTS Chirp 3 (si hay GOOGLE_TTS_API_KEY) y, al final, edge-tts.
 """
 
 import asyncio
@@ -24,6 +25,21 @@ EDGE_VOICE = os.environ.get("EDGE_VOICE", "es-AR-TomasNeural")
 EDGE_RATE = os.environ.get("EDGE_RATE", "+0%")
 GOOGLE_KEY = os.environ.get("GOOGLE_TTS_API_KEY", "").strip()
 GOOGLE_VOICE = os.environ.get("GOOGLE_VOICE", "es-US-Chirp3-HD-Charon")
+
+# Gemini TTS: usar una clave de Google AI Studio de un proyecto SIN facturación,
+# así queda en el nivel gratuito y nunca cobra. No se reutiliza GOOGLE_TTS_API_KEY
+# a propósito: ese proyecto tiene facturación (Cloud TTS la exige) y ahí Gemini cobra.
+GEMINI_KEY = os.environ.get("GEMINI_TTS_API_KEY", "").strip()
+GEMINI_MODEL = os.environ.get("GEMINI_TTS_MODEL", "").strip() or "gemini-3.8-flash-tts"
+GEMINI_VOICE = os.environ.get("GEMINI_VOICE", "").strip() or "Charon"
+GEMINI_STYLE = os.environ.get("GEMINI_STYLE", "").strip() or (
+    "Conductor de un podcast de divulgación: cálido, cercano y relajado, "
+    "como contándole algo interesante a un amigo que va manejando. "
+    "Ritmo tranquilo, con pausas naturales y entonación variada."
+)
+GEMINI_CHUNK_CHARS = int(os.environ.get("GEMINI_CHUNK_CHARS", "4500"))
+# El nivel gratuito permite pocos pedidos por minuto: se espera entre pedidos.
+GEMINI_GAP_SECONDS = int(os.environ.get("GEMINI_GAP_SECONDS", "65"))
 
 
 def parse_episode(path: Path) -> dict:
@@ -162,8 +178,161 @@ def google_synthesize(markdown: str, out: Path) -> None:
         )
 
 
+def group_for_gemini(markdown: str, limit: int = GEMINI_CHUNK_CHARS) -> list[str]:
+    """Junta secciones en bloques de hasta `limit` caracteres (pocos pedidos por día)."""
+    blocks, current = [], ""
+    for section in split_sections(markdown):
+        pieces = chunk_text(section, limit) if len(section) > limit else [section]
+        for piece in pieces:
+            candidate = f"{current}\n\n{piece}".strip()
+            if len(candidate) > limit and current:
+                blocks.append(current)
+                current = piece
+            else:
+                current = candidate
+    if current:
+        blocks.append(current)
+    return blocks
+
+
+def _uses_generate_content(model: str) -> bool:
+    """Los modelos viejos (2.5 y 3.1 preview) usan generateContent; los nuevos, Interactions."""
+    return model.startswith(("gemini-2.5", "gemini-3.1"))
+
+
+def _gemini_payload(text: str, voice: str, style: str, model: str) -> tuple[str, dict]:
+    base = "https://generativelanguage.googleapis.com/v1beta"
+    if _uses_generate_content(model):
+        prompt = f"{style}\n\nLeé el siguiente texto en español:\n\n{text}" if style else text
+        return f"{base}/models/{model}:generateContent", {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "responseModalities": ["AUDIO"],
+                "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},
+            },
+        }
+    annotations = [{"type": "speech_metadata", "style": style}] if style else []
+    return f"{base}/interactions", {
+        "model": model,
+        "input": [{
+            "type": "user_input",
+            "content": [{"type": "text", "text": text, "annotations": annotations}],
+        }],
+        "response_format": {"type": "audio", "mime_type": "audio/l16", "sample_rate": 24000},
+        "generation_config": {"speech_config": [{"voice": voice}]},
+    }
+
+
+def _extract_audio(body: dict) -> bytes:
+    """Busca el audio en base64 tanto en la respuesta de Interactions como en la de generateContent."""
+    chunks = []
+    for step in body.get("steps", []) or []:
+        for item in step.get("content", []) or []:
+            mime = str(item.get("mime_type") or item.get("mimeType") or "")
+            if item.get("data") and (item.get("type") == "audio" or mime.startswith("audio")):
+                chunks.append(base64.b64decode(item["data"]))
+    for candidate in body.get("candidates", []) or []:
+        for part in (candidate.get("content") or {}).get("parts", []) or []:
+            inline = part.get("inlineData") or part.get("inline_data") or {}
+            if inline.get("data"):
+                chunks.append(base64.b64decode(inline["data"]))
+    if not chunks:
+        raise RuntimeError(f"Gemini no devolvió audio. Claves de la respuesta: {list(body)[:10]}")
+    return b"".join(chunks)
+
+
+def _save_as_wav(audio: bytes, out: Path) -> None:
+    """Gemini devuelve PCM 16 bits 24 kHz mono (o un WAV ya armado): se normaliza a WAV."""
+    if audio[:4] == b"RIFF":
+        raw = out.with_suffix(".src.wav")
+        raw.write_bytes(audio)
+        cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(raw)]
+    else:
+        raw = out.with_suffix(".pcm")
+        raw.write_bytes(audio)
+        cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "s16le", "-ar", "24000",
+               "-ac", "1", "-i", str(raw)]
+    subprocess.run(cmd + ["-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(out)], check=True)
+    raw.unlink(missing_ok=True)
+
+
+class GeminiDailyQuota(RuntimeError):
+    """Se terminó la cuota gratuita del día: no tiene sentido reintentar."""
+
+
+def gemini_request(text: str, out: Path, voice: str = None, style: str = None,
+                   model: str = None) -> None:
+    voice, model = voice or GEMINI_VOICE, model or GEMINI_MODEL
+    style = GEMINI_STYLE if style is None else style
+    url, payload = _gemini_payload(text, voice, style, model)
+    request = urllib.request.Request(
+        url, data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", "x-goog-api-key": GEMINI_KEY},
+    )
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(request, timeout=600) as response:
+                _save_as_wav(_extract_audio(json.load(response)), out)
+            # Control de calidad: el audio no puede ser mucho más corto ni más largo que el texto.
+            seconds = duration_seconds(out)
+            if not len(text) / 30 <= seconds <= len(text) / 7:
+                raise RuntimeError(f"duración sospechosa: {seconds} s para {len(text)} caracteres")
+            return
+        except urllib.error.HTTPError as error:
+            full = error.read().decode()
+            detail = full[:600]
+            if error.code == 429 and "PerDay" in full:
+                raise GeminiDailyQuota(f"Gemini sin cuota diaria: {detail}") from error
+            if (error.code < 500 and error.code != 429) or attempt == 3:
+                raise RuntimeError(f"Gemini TTS HTTP {error.code}: {detail}") from error
+            wait = re.search(r'"retryDelay":\s*"(\d+)', full)
+            time.sleep(int(wait.group(1)) + 5 if wait else 30 * (attempt + 1))
+        except (urllib.error.URLError, RuntimeError) as error:
+            if attempt == 3:
+                raise
+            print(f"::warning::Gemini TTS reintento {attempt + 1}: {error}")
+            time.sleep(30 * (attempt + 1))
+
+
+def gemini_synthesize(markdown: str, out: Path) -> None:
+    """Sintetiza en pocos bloques grandes (cuota diaria chica) y los une con pausas."""
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        pause = tmp_path / "pausa.wav"
+        subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+             "-i", "anullsrc=r=24000:cl=mono", "-t", "1.0",
+             "-c:a", "pcm_s16le", str(pause)],
+            check=True,
+        )
+        blocks = group_for_gemini(markdown)
+        print(f"Gemini TTS: {len(blocks)} pedidos ({GEMINI_MODEL}, voz {GEMINI_VOICE})")
+        parts = []
+        for index, block in enumerate(blocks):
+            if index:
+                time.sleep(GEMINI_GAP_SECONDS)
+                parts.append(pause)
+            part = tmp_path / f"{index:03d}.wav"
+            gemini_request(block, part)
+            parts.append(part)
+        listing = tmp_path / "list.txt"
+        listing.write_text("".join(f"file '{p}'\n" for p in parts))
+        subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0",
+             "-i", str(listing), "-ac", "1", "-codec:a", "libmp3lame", "-b:a", "64k",
+             str(out)],
+            check=True,
+        )
+
+
 def synthesize(markdown: str, out: Path) -> str:
-    """Usa Google si hay API key; si falla (o no hay key), cae a edge-tts."""
+    """Prueba Gemini, después Chirp 3 y por último edge-tts. Un episodio usa una sola voz."""
+    if GEMINI_KEY:
+        try:
+            gemini_synthesize(markdown, out)
+            return f"Gemini TTS ({GEMINI_MODEL}, {GEMINI_VOICE})"
+        except Exception as error:  # noqa: BLE001
+            print(f"::warning::Gemini TTS falló, uso Google Cloud TTS: {error}")
     if GOOGLE_KEY:
         try:
             google_synthesize(markdown, out)

@@ -21,15 +21,24 @@ To test a cover without publishing anything: Actions → Prueba de portada (cove
 
 ## Voice
 
-By default it uses Google Cloud Text-to-Speech with the `es-US-Chirp3-HD-Charon` voice (`GOOGLE_TTS_API_KEY` secret; free tier of 1 million characters per month for Chirp 3 HD voices). If Google fails, it falls back to [edge-tts](https://github.com/rany2/edge-tts). Voices can be changed without touching code through repo variables (Settings → Secrets and variables → Actions → Variables):
+Engines are tried in this order, and one episode always uses a single voice:
+
+1. **Gemini TTS** (`GEMINI_TTS_API_KEY` secret). The most natural option: it reads with intonation and pauses guided by a style prompt. Use a key from [Google AI Studio](https://aistudio.google.com/apikey) on a project **without billing**, so it stays on the free tier and can never charge. Don't reuse the Cloud TTS key: that project has billing enabled, and Gemini would bill it. The free tier allows only a few requests per day (about 10), so an episode is sent in about 5 large blocks, one minute apart.
+2. **Google Cloud TTS** with `es-US-Chirp3-HD-Charon` (`GOOGLE_TTS_API_KEY` secret; free tier of 1 million characters per month for Chirp 3 HD voices, and an episode is about 18,500 characters).
+3. **[edge-tts](https://github.com/rany2/edge-tts)**, with no key.
+
+If Gemini fails or runs out of daily quota, the whole episode falls back to Chirp 3. Voices can be changed without touching code through repo variables (Settings → Secrets and variables → Actions → Variables):
 
 | Variable | Default | Example |
 |---|---|---|
+| `GEMINI_VOICE` | `Charon` | `Achird` |
+| `GEMINI_TTS_MODEL` | `gemini-3.8-flash-tts` | `gemini-3.8-flash-lite-tts` |
+| `GEMINI_STYLE` | warm, relaxed podcast host | any description of tone and pace |
 | `GOOGLE_VOICE` | `es-US-Chirp3-HD-Charon` | `es-US-Chirp3-HD-Kore` |
 | `EDGE_VOICE` | `es-AR-TomasNeural` | `es-AR-ElenaNeural` |
 | `EDGE_RATE` | `+0%` | `+8%` |
 
-To compare voices or test a full episode without touching the feed: Actions → Muestras de voces (voice samples) → Run workflow.
+To compare voices or test a full episode without touching the feed: Actions → Muestras de voces (voice samples) → Run workflow. With the Gemini key set, the log also lists the Spanish voices in Gemini's voice library (look for a Rioplatense accent). Each Gemini sample uses one of the day's free requests, so avoid running it many times the same day as an episode.
 
 ## Regenerating an episode
 
