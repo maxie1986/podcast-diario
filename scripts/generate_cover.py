@@ -117,7 +117,7 @@ def flux_illustration(scene: str, seed: int) -> Image.Image:
     """FLUX.1 schnell en Cloudflare Workers AI (plan gratuito)."""
     data = post_json(
         f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/{CF_MODEL}",
-        {"prompt": scene[:2048], "steps": 8, "seed": seed},
+        {"prompt": scene[:2048], "steps": 8},
         {"Authorization": f"Bearer {CF_TOKEN}"},
     )
     image = (data.get("result") or {}).get("image") or data.get("image")
