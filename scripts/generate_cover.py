@@ -78,7 +78,7 @@ def post_json(url: str, payload: dict, headers: dict, timeout: int = 180) -> dic
             detail = error.read().decode()[:400]
             if (error.code < 500 and error.code != 429) or attempt == 2:
                 raise RuntimeError(f"HTTP {error.code}: {detail}") from error
-        except urllib.error.URLError:
+        except (urllib.error.URLError, TimeoutError):
             if attempt == 2:
                 raise
         time.sleep(10 * (attempt + 1))
@@ -107,8 +107,8 @@ def scene_description(episode: dict) -> str:
 
 
 def fallback_scene(episode: dict) -> str:
-    return (f"Editorial illustration for a podcast episode titled \"{episode.get('title', '')}\" "
-            f"about {episode.get('topic', '')}. {episode.get('description', '')} "
+    return (f"Editorial illustration about {episode.get('topic', '')}. "
+            f"{episode.get('description', '')} "
             "Single clear central subject, vivid colors, soft lighting, uncluttered background, "
             "dark calm bottom third. No text, letters or logos.")
 
@@ -117,7 +117,7 @@ def flux_illustration(scene: str, seed: int) -> Image.Image:
     """FLUX.1 schnell en Cloudflare Workers AI (plan gratuito)."""
     data = post_json(
         f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/{CF_MODEL}",
-        {"prompt": scene[:2048], "steps": 8},
+        {"prompt": (scene[:1900] + " Pure illustration with no text, letters, words or captions anywhere."), "steps": 8},
         {"Authorization": f"Bearer {CF_TOKEN}"},
     )
     image = (data.get("result") or {}).get("image") or data.get("image")
