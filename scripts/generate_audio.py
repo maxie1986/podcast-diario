@@ -7,6 +7,7 @@ Google Cloud TTS Chirp 3 (si hay GOOGLE_TTS_API_KEY) y, al final, edge-tts.
 
 import asyncio
 import base64
+import hashlib
 import json
 import os
 import re
@@ -32,6 +33,12 @@ GOOGLE_VOICE = os.environ.get("GOOGLE_VOICE", "es-US-Chirp3-HD-Charon")
 GEMINI_KEY = os.environ.get("GEMINI_TTS_API_KEY", "").strip()
 GEMINI_MODEL = os.environ.get("GEMINI_TTS_MODEL", "").strip() or "gemini-3.8-flash-tts"
 GEMINI_VOICE = os.environ.get("GEMINI_VOICE", "").strip() or "es-419-tutor-11"
+# Cada episodio sale con una voz al azar de esta lista (siempre la misma para el
+# mismo episodio, por si se regenera). Con GEMINI_VOICE cargada como variable, la voz es fija.
+GEMINI_VOICES = [v.strip() for v in (
+    os.environ.get("GEMINI_VOICES", "").strip()
+    or "es-419-tutor-11,es-419-training-2,es-419-podcaster-12,es-419-advisor-10,Charon"
+).split(",") if v.strip()]
 GEMINI_STYLE = os.environ.get("GEMINI_STYLE", "").strip() or (
     "Conductor de un podcast de divulgación: cálido, cercano y relajado, "
     "como contándole algo interesante a un amigo que va manejando. "
@@ -294,7 +301,25 @@ def gemini_request(text: str, out: Path, voice: str = None, style: str = None,
             time.sleep(30 * (attempt + 1))
 
 
-def gemini_synthesize(markdown: str, out: Path) -> None:
+def pick_voice(slug: str) -> str:
+    """Voz al azar por episodio, distinta de la del episodio anterior.
+
+    Es determinística (sale de los nombres de los episodios), así que un episodio
+    regenerado mantiene su voz. Con la variable GEMINI_VOICE cargada, la voz es fija.
+    """
+    if os.environ.get("GEMINI_VOICE", "").strip() or not GEMINI_VOICES:
+        return GEMINI_VOICE
+    import random
+
+    slugs = sorted({p.stem for p in EPISODES_DIR.glob("*.md")} | {slug})
+    previous = None
+    for current in slugs[: slugs.index(slug) + 1]:
+        options = [v for v in GEMINI_VOICES if v != previous] or GEMINI_VOICES
+        previous = random.Random(current).choice(options)
+    return previous
+
+
+def gemini_synthesize(markdown: str, out: Path, voice: str = None) -> None:
     """Sintetiza en pocos bloques grandes (cuota diaria chica) y los une con pausas."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
@@ -306,14 +331,15 @@ def gemini_synthesize(markdown: str, out: Path) -> None:
             check=True,
         )
         blocks = group_for_gemini(markdown)
-        print(f"Gemini TTS: {len(blocks)} pedidos ({GEMINI_MODEL}, voz {GEMINI_VOICE})")
+        voice = voice or GEMINI_VOICE
+        print(f"Gemini TTS: {len(blocks)} pedidos ({GEMINI_MODEL}, voz {voice})")
         parts = []
         for index, block in enumerate(blocks):
             if index:
                 time.sleep(GEMINI_GAP_SECONDS)
                 parts.append(pause)
             part = tmp_path / f"{index:03d}.wav"
-            gemini_request(block, part)
+            gemini_request(block, part, voice=voice)
             parts.append(part)
         listing = tmp_path / "list.txt"
         listing.write_text("".join(f"file '{p}'\n" for p in parts))
@@ -325,12 +351,13 @@ def gemini_synthesize(markdown: str, out: Path) -> None:
         )
 
 
-def synthesize(markdown: str, out: Path) -> str:
+def synthesize(markdown: str, out: Path, slug: str = "") -> str:
     """Prueba Gemini, después Chirp 3 y por último edge-tts. Un episodio usa una sola voz."""
     if GEMINI_KEY:
+        voice = pick_voice(slug)
         try:
-            gemini_synthesize(markdown, out)
-            return f"Gemini TTS ({GEMINI_MODEL}, {GEMINI_VOICE})"
+            gemini_synthesize(markdown, out, voice)
+            return f"Gemini TTS ({GEMINI_MODEL}, {voice})"
         except Exception as error:  # noqa: BLE001
             print(f"::warning::Gemini TTS falló, uso Google Cloud TTS: {error}")
     if GOOGLE_KEY:
@@ -370,7 +397,7 @@ def main() -> None:
     out_dir.mkdir(exist_ok=True)
     for episode in pending:
         mp3 = out_dir / f"{episode['slug']}.mp3"
-        engine = synthesize(episode["body"], mp3)
+        engine = synthesize(episode["body"], mp3, episode["slug"])
         seconds = duration_seconds(mp3)
         # La portada nunca debe frenar la publicación del episodio.
         cover = out_dir / f"{episode['slug']}.jpg"

@@ -95,7 +95,7 @@ def main() -> None:
         # Prueba de punta a punta con el mismo código que usa el podcast.
         episode = parse_episode(ROOT / "episodes" / f"{episode_slug}.md")
         out = out_dir / f"prueba-{episode_slug}.mp3"
-        engine = generate_audio.synthesize(episode["body"], out)
+        engine = generate_audio.synthesize(episode["body"], out, episode_slug)
         minutes = generate_audio.duration_seconds(out) / 60
         print(f"::notice::{engine} - {minutes:.1f} min - {out.stat().st_size // 1024} KB")
         if engine.startswith("edge-tts"):
