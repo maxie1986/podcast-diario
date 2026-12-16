@@ -20,8 +20,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GEMINI_TTS_API_KEY: ${{ secrets.GEMINI_TTS_API_KEY }}
       GEMINI_TEXT_MODEL: ${{ vars.GEMINI_TEXT_MODEL }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFARE_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_IMAGE_MODEL: ${{ inputs.modelo }}
     steps:
       - uses: actions/checkout@v4

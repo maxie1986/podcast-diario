@@ -15,7 +15,7 @@ MP3s are stored as release assets, so the repo doesn't grow with audio files. On
 
 ## Cover art
 
-Each episode gets its own cover (`scripts/generate_cover.py`), free of charge: Gemini (free tier, the `GEMINI_TTS_API_KEY` key) reads the episode and writes a description of the illustration, and FLUX.1 schnell on Cloudflare Workers AI draws it (free plan: 10,000 neurons per day, and a cover uses about 100). The title is overlaid on top. It needs two secrets from a free Cloudflare account: `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (a token with the Workers AI permission). Gemini's own image models have no free tier, so they are not used. If generation fails, it builds a template cover, so an episode is never left without an image. Typeface: Archivo Black (SIL Open Font License).
+Each episode gets its own cover (`scripts/generate_cover.py`), free of charge: Gemini (free tier, the `GEMINI_TTS_API_KEY` key) reads the episode and writes a description of the illustration, and FLUX.1 schnell on Cloudflare Workers AI draws it (free plan: 10,000 neurons per day, and a cover uses about 100). The title is overlaid on top. It needs two secrets from a free Cloudflare account: `CLOUDFARE_ACCOUNT_ID` and `CLOUDFARE_API_TOKEN` (a token with the Workers AI permission; the `CLOUDFLARE_` spelling also works). Gemini's own image models have no free tier, so they are not used. If generation fails, it builds a template cover, so an episode is never left without an image. Typeface: Archivo Black (SIL Open Font License).
 
 To test a cover without publishing anything: Actions → Prueba de portada (cover test) → Run workflow.
 
