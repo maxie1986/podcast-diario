@@ -11,7 +11,7 @@ A daily podcast, about 20 minutes long, on a different topic every day. Episodes
 2. The `.github/workflows/podcast.yml` Action converts new episodes to MP3 (`scripts/generate_audio.py`) and publishes each one as an `ep-*` release.
 3. The same Action rebuilds `feed.xml` and `index.html` from the releases (`scripts/build_feed.py`) and publishes them to GitHub Pages.
 
-MP3s are stored as release assets, so the repo doesn't grow with audio files. On publish, the latest 30 are copied to the Pages site (`audio/`) and the feed points there: GitHub serves release assets as `application/octet-stream`, and Apple Podcasts won't play them.
+MP3s are stored as release assets, so the repo doesn't grow with audio files. The feed lists every episode, so apps never drop old ones. On publish, the latest 80 (`PAGES_AUDIO_MAX`, to stay under the 1 GB Pages limit) are copied to the Pages site (`audio/`) and the feed points there, because GitHub serves release assets as `application/octet-stream` and Apple Podcasts won't play them. Older episodes point to their release asset.
 
 ## Cover art
 
