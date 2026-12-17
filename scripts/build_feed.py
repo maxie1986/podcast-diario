@@ -26,7 +26,10 @@ DESCRIPTION = (
 OWNER_NAME = "Maximo"
 OWNER_EMAIL = "maxie1986@gmail.com"  # Spotify manda acá el código de verificación
 AUTHOR = "Veinte Minutos"
-MAX_EPISODES = 30  # unos 220 MB; Pages admite hasta 1 GB por sitio
+# El feed lleva todos los episodios, así ninguna app borra los viejos.
+# Pages admite hasta 1 GB por sitio: los últimos PAGES_AUDIO_MAX MP3 (unos
+# 770 MB) se sirven desde Pages y los más viejos desde su release.
+PAGES_AUDIO_MAX = int(os.environ.get("PAGES_AUDIO_MAX") or 80)
 
 
 def releases() -> list[dict]:
@@ -63,24 +66,30 @@ def build() -> None:
         shutil.copy(cover, SITE / "cover.png")
 
     # Apple Podcasts rechaza los assets de releases (se sirven como
-    # application/octet-stream). Se copian los últimos MAX_EPISODES MP3 al
+    # application/octet-stream). Se copian los últimos PAGES_AUDIO_MAX MP3 al
     # sitio de Pages, que los sirve como audio/mpeg con soporte de rangos.
-    episodes = releases()[:MAX_EPISODES]
+    episodes = releases()
     audio_dir = SITE / "audio"
     audio_dir.mkdir(exist_ok=True)
     covers_dir = SITE / "covers"
     covers_dir.mkdir(exist_ok=True)
     entries, rows = [], []
-    for item in episodes:
+    for index, item in enumerate(episodes):
         release, asset, notes = item["release"], item["asset"], item["notes"]
-        subprocess.run(
-            ["gh", "release", "download", release["tag_name"], "-R", REPO,
-             "-p", asset["name"], "-D", str(audio_dir), "--clobber"],
-            check=True,
-        )
-        audio_url = f"{BASE_URL}audio/{quote(asset['name'])}"
+        on_pages = index < PAGES_AUDIO_MAX
         cover_url = f"{BASE_URL}cover.png"
-        if item["cover"]:
+        if on_pages:
+            subprocess.run(
+                ["gh", "release", "download", release["tag_name"], "-R", REPO,
+                 "-p", asset["name"], "-D", str(audio_dir), "--clobber"],
+                check=True,
+            )
+            audio_url = f"{BASE_URL}audio/{quote(asset['name'])}"
+        else:
+            audio_url = asset["browser_download_url"]
+            if item["cover"]:
+                cover_url = item["cover"]["browser_download_url"]
+        if item["cover"] and on_pages:
             subprocess.run(
                 ["gh", "release", "download", release["tag_name"], "-R", REPO,
                  "-p", item["cover"]["name"], "-D", str(covers_dir), "--clobber"],
