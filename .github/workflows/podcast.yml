@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "episodes/**"
+      - "trail/**"
+      - "assets/**"
       - "scripts/**"
       - ".github/workflows/podcast.yml"
   workflow_dispatch:
@@ -28,6 +30,7 @@ jobs:
       GOOGLE_VOICE: ${{ vars.GOOGLE_VOICE || 'es-US-Chirp3-HD-Charon' }}
       GOOGLE_TTS_API_KEY: ${{ secrets.GOOGLE_TTS_API_KEY }}
       GEMINI_TTS_API_KEY: ${{ secrets.GEMINI_TTS_API_KEY }}
+      GEMINI_TRAIL_API_KEY: ${{ secrets.GEMINI_TRAIL_API_KEY }}
       GEMINI_TTS_MODEL: ${{ vars.GEMINI_TTS_MODEL }}
       GEMINI_VOICE: ${{ vars.GEMINI_VOICE }}
       GEMINI_VOICES: ${{ vars.GEMINI_VOICES }}

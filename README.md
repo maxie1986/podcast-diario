@@ -5,6 +5,18 @@ A daily podcast, about 20 minutes long, on a different topic every day. Episodes
 - **Feed for podcast apps:** https://maxie1986.github.io/podcast-diario/feed.xml
 - **Episode page:** https://maxie1986.github.io/podcast-diario/
 
+## Second podcast: 20 minutos de trail
+
+A daily episode about trail and running, built with the same engine and published in the same Action.
+
+- **Feed:** https://maxie1986.github.io/podcast-diario/trail/feed.xml
+- **Episode page:** https://maxie1986.github.io/podcast-diario/trail/
+- Scripts go in `trail/episodes/` following [trail/GUIA.md](trail/GUIA.md); releases are tagged `trail-*`, so they never appear in the Veinte Minutos feed. Show settings (title, description, category, cover) live in `scripts/shows.py`.
+- Same random Gemini voice per episode and the same AI cover per episode, with "20 MINUTOS DE TRAIL" over the title. Show cover: `assets/trail-cover.png`.
+- **Free quota:** both podcasts share the `GEMINI_TTS_API_KEY` free tier (about 10 requests per day, about 5 per episode), and Veinte Minutos is always generated first. To give this podcast its own quota, create a key in a second Google AI Studio project, also without billing, and save it as the `GEMINI_TRAIL_API_KEY` secret.
+- If Gemini fails, this podcast falls back to edge-tts, never to Chirp 3, so the two podcasts together can't go over Cloud TTS's free tier.
+- GitHub Pages is shared: Veinte Minutos keeps its latest 80 MP3s there, and this podcast uses what's left up to `PAGES_BUDGET_MB` (950 MB by default). Older trail episodes point to their release asset.
+
 ## How it works
 
 1. A scheduled task writes a script in `episodes/` following [GUIA.md](GUIA.md) and pushes it to `main`.

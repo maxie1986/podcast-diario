@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       episodio:
-        description: "Nombre del episodio (sin .md)"
+        description: "Nombre del episodio (sin .md), de Veinte Minutos o de 20 minutos de trail"
         required: true
       modelo:
         description: "Modelo de imagen de Cloudflare (vacío = FLUX.1 schnell)"
@@ -32,7 +32,9 @@ jobs:
       - name: Generar portada
         run: |
           OUT="portada-${{ inputs.episodio }}.jpg"
-          METHOD=$(python scripts/generate_cover.py "episodes/${{ inputs.episodio }}.md" "$OUT")
+          SRC="episodes/${{ inputs.episodio }}.md"
+          [ -f "$SRC" ] || SRC="trail/episodes/${{ inputs.episodio }}.md"
+          METHOD=$(python scripts/generate_cover.py "$SRC" "$OUT")
           echo "::notice::Portada: $METHOD"
           gh release view muestras-voces >/dev/null 2>&1 || gh release create muestras-voces --prerelease --latest=false --title "Muestras de voces" --notes "Muestras."
           gh release upload muestras-voces "$OUT" --clobber

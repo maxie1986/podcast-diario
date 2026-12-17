@@ -234,7 +234,7 @@ def compose(background: Image.Image, episode: dict) -> Image.Image:
 
     draw = ImageDraw.Draw(image)
     draw.rectangle([MARGIN, label_top, MARGIN + 64, label_top + 8], fill=YELLOW)
-    draw.text((MARGIN, label_top + 26), "VEINTE MINUTOS", font=font(38), fill=YELLOW)
+    draw.text((MARGIN, label_top + 26), episode.get("show_label") or "VEINTE MINUTOS", font=font(38), fill=YELLOW)
     y = text_top
     for line in lines:
         draw.text((MARGIN, y), line, font=typeface, fill=(255, 255, 255))
@@ -276,7 +276,11 @@ def make_cover(episode: dict, out: Path) -> str:
 
 if __name__ == "__main__":
     # Uso: python scripts/generate_cover.py episodes/<archivo>.md salida.jpg
+    #      python scripts/generate_cover.py trail/episodes/<archivo>.md salida.jpg
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from generate_audio import parse_episode
+    from shows import SHOWS
 
-    print(make_cover(parse_episode(Path(sys.argv[1])), Path(sys.argv[2])))
+    source = Path(sys.argv[1])
+    show = next((s for s in SHOWS[1:] if source.as_posix().startswith(s["episodes_dir"] + "/")), SHOWS[0])
+    print(make_cover(parse_episode(source, show), Path(sys.argv[2])))

@@ -19,6 +19,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from shows import SHOWS, gemini_key  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 EPISODES_DIR = ROOT / "episodes"
 
@@ -49,7 +52,7 @@ GEMINI_CHUNK_CHARS = int(os.environ.get("GEMINI_CHUNK_CHARS", "4500"))
 GEMINI_GAP_SECONDS = int(os.environ.get("GEMINI_GAP_SECONDS", "65"))
 
 
-def parse_episode(path: Path) -> dict:
+def parse_episode(path: Path, show: dict = None) -> dict:
     raw = path.read_text(encoding="utf-8")
     meta, body = {}, raw
     match = re.match(r"^---\n(.*?)\n---\n(.*)$", raw, re.S)
@@ -59,9 +62,11 @@ def parse_episode(path: Path) -> dict:
                 key, value = line.split(":", 1)
                 meta[key.strip()] = value.strip().strip('"')
         body = match.group(2)
+    show = show or SHOWS[0]
     meta["slug"] = path.stem
-    meta["tag"] = f"ep-{path.stem}"
+    meta["tag"] = f"{show['tag_prefix']}{path.stem}"
     meta["body"] = body
+    meta["show_label"] = show["label"]
     return meta
 
 
@@ -268,13 +273,13 @@ class GeminiDailyQuota(RuntimeError):
 
 
 def gemini_request(text: str, out: Path, voice: str = None, style: str = None,
-                   model: str = None) -> None:
+                   model: str = None, key: str = None) -> None:
     voice, model = voice or GEMINI_VOICE, model or GEMINI_MODEL
     style = GEMINI_STYLE if style is None else style
     url, payload = _gemini_payload(text, voice, style, model)
     request = urllib.request.Request(
         url, data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "x-goog-api-key": GEMINI_KEY},
+        headers={"Content-Type": "application/json", "x-goog-api-key": key or GEMINI_KEY},
     )
     for attempt in range(4):
         try:
@@ -301,7 +306,7 @@ def gemini_request(text: str, out: Path, voice: str = None, style: str = None,
             time.sleep(30 * (attempt + 1))
 
 
-def pick_voice(slug: str) -> str:
+def pick_voice(slug: str, episodes_dir: Path = EPISODES_DIR) -> str:
     """Voz al azar por episodio, distinta de la del episodio anterior.
 
     Es determinística (sale de los nombres de los episodios), así que un episodio
@@ -311,7 +316,7 @@ def pick_voice(slug: str) -> str:
         return GEMINI_VOICE
     import random
 
-    slugs = sorted({p.stem for p in EPISODES_DIR.glob("*.md")} | {slug})
+    slugs = sorted({p.stem for p in episodes_dir.glob("*.md")} | {slug})
     previous = None
     for current in slugs[: slugs.index(slug) + 1]:
         options = [v for v in GEMINI_VOICES if v != previous] or GEMINI_VOICES
@@ -319,7 +324,7 @@ def pick_voice(slug: str) -> str:
     return previous
 
 
-def gemini_synthesize(markdown: str, out: Path, voice: str = None) -> None:
+def gemini_synthesize(markdown: str, out: Path, voice: str = None, key: str = None) -> None:
     """Sintetiza en pocos bloques grandes (cuota diaria chica) y los une con pausas."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
@@ -339,7 +344,7 @@ def gemini_synthesize(markdown: str, out: Path, voice: str = None) -> None:
                 time.sleep(GEMINI_GAP_SECONDS)
                 parts.append(pause)
             part = tmp_path / f"{index:03d}.wav"
-            gemini_request(block, part, voice=voice)
+            gemini_request(block, part, voice=voice, key=key)
             parts.append(part)
         listing = tmp_path / "list.txt"
         listing.write_text("".join(f"file '{p}'\n" for p in parts))
@@ -351,16 +356,18 @@ def gemini_synthesize(markdown: str, out: Path, voice: str = None) -> None:
         )
 
 
-def synthesize(markdown: str, out: Path, slug: str = "") -> str:
+def synthesize(markdown: str, out: Path, slug: str = "", show: dict = None) -> str:
     """Prueba Gemini, después Chirp 3 y por último edge-tts. Un episodio usa una sola voz."""
-    if GEMINI_KEY:
-        voice = pick_voice(slug)
+    show = show or SHOWS[0]
+    key = gemini_key(show)
+    if key:
+        voice = pick_voice(slug, ROOT / show["episodes_dir"])
         try:
-            gemini_synthesize(markdown, out, voice)
+            gemini_synthesize(markdown, out, voice, key)
             return f"Gemini TTS ({GEMINI_MODEL}, {voice})"
         except Exception as error:  # noqa: BLE001
-            print(f"::warning::Gemini TTS falló, uso Google Cloud TTS: {error}")
-    if GOOGLE_KEY:
+            print(f"::warning::Gemini TTS falló, uso el respaldo: {error}")
+    if GOOGLE_KEY and show["google_fallback"]:
         try:
             google_synthesize(markdown, out)
             return f"Google Cloud TTS ({GOOGLE_VOICE})"
@@ -384,10 +391,12 @@ def duration_seconds(path: Path) -> int:
 def main() -> None:
     from generate_cover import make_cover
 
+    # Veinte Minutos va primero: así usa la cuota gratis de Gemini antes que el otro.
     pending = [
-        parse_episode(p)
-        for p in sorted(EPISODES_DIR.glob("*.md"))
-        if not release_exists(f"ep-{p.stem}")
+        (show, parse_episode(p, show))
+        for show in SHOWS
+        for p in sorted((ROOT / show["episodes_dir"]).glob("*.md"))
+        if not release_exists(f"{show['tag_prefix']}{p.stem}")
     ]
     if not pending:
         print("No hay episodios nuevos.")
@@ -395,9 +404,9 @@ def main() -> None:
 
     out_dir = ROOT / "build"
     out_dir.mkdir(exist_ok=True)
-    for episode in pending:
+    for show, episode in pending:
         mp3 = out_dir / f"{episode['slug']}.mp3"
-        engine = synthesize(episode["body"], mp3, episode["slug"])
+        engine = synthesize(episode["body"], mp3, episode["slug"], show)
         seconds = duration_seconds(mp3)
         # La portada nunca debe frenar la publicación del episodio.
         cover = out_dir / f"{episode['slug']}.jpg"
@@ -418,7 +427,7 @@ def main() -> None:
         subprocess.run(
             ["gh", "release", "create", episode["tag"], str(mp3), *cover_files,
              "--title", episode.get("title", episode["slug"]),
-             "--notes", notes, "--latest"],
+             "--notes", notes, "--latest" if show["latest_release"] else "--latest=false"],
             check=True,
         )
         print(f"Publicado {episode['tag']}: {seconds // 60} min, {engine}, portada: {cover_method}")
