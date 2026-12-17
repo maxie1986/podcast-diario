@@ -56,3 +56,7 @@ To compare voices or test a full episode without touching the feed: Actions → 
 ## Regenerating an episode
 
 Delete the `ep-<name>` release and its tag, then run the Action manually (Actions → Generar episodio y publicar feed → Run workflow).
+
+## Redoing old episodes
+
+`Rehacer episodios viejos` (`scripts/redo_old.py`) gives old Veinte Minutos episodes a Cloudflare cover and a Gemini voice, for free and a little at a time. Covers: Actions → Rehacer episodios viejos → Run workflow with `modo` = `portadas`. Audio: it runs every day at 03:35 Tucumán and redoes one episode (edge-tts ones first) with whatever Gemini quota the daily episode left over. It only redoes audio when the trail podcast has its own key (`GEMINI_TRAIL_API_KEY`), so it never takes quota from the daily episodes, and it never falls back to Chirp 3 or edge-tts. After any change it republishes the feed.

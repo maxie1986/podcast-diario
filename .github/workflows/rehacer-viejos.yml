@@ -1,0 +1,60 @@
+name: Rehacer episodios viejos
+
+# Rehace, de a poco y gratis, la portada y el audio de los episodios viejos de
+# Veinte Minutos. La corrida diaria rehace un audio con lo que sobró de la cuota
+# gratis de Gemini, después del episodio del día (ver scripts/redo_old.py).
+on:
+  schedule:
+    - cron: "35 6 * * *"  # 03:35 en Tucumán
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "audio o portadas"
+        default: "audio"
+      cantidad:
+        description: "Cuántos episodios (vacío = 1 audio o todas las portadas)"
+        default: ""
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: rehacer-viejos
+  cancel-in-progress: false
+
+jobs:
+  rehacer:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GEMINI_TTS_API_KEY: ${{ secrets.GEMINI_TTS_API_KEY }}
+      GEMINI_TRAIL_API_KEY: ${{ secrets.GEMINI_TRAIL_API_KEY }}
+      GEMINI_TTS_MODEL: ${{ vars.GEMINI_TTS_MODEL }}
+      GEMINI_VOICE: ${{ vars.GEMINI_VOICE }}
+      GEMINI_VOICES: ${{ vars.GEMINI_VOICES }}
+      GEMINI_STYLE: ${{ vars.GEMINI_STYLE }}
+      GEMINI_TEXT_MODEL: ${{ vars.GEMINI_TEXT_MODEL }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFARE_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -q pillow
+
+      - name: Rehacer
+        id: rehacer
+        run: |
+          python scripts/redo_old.py "${{ inputs.modo || 'audio' }}" "${{ inputs.cantidad }}" | tee salida.txt
+          if grep -qx CAMBIOS salida.txt; then echo "cambios=si" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Volver a publicar el feed
+        if: steps.rehacer.outputs.cambios == 'si'
+        run: gh workflow run podcast.yml -R "$GITHUB_REPOSITORY" --ref main
