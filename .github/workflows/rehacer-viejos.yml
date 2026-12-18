@@ -2,7 +2,8 @@ name: Rehacer episodios viejos
 
 # Rehace, de a poco y gratis, la portada y el audio de los episodios viejos de
 # Veinte Minutos. La corrida diaria rehace un audio con lo que sobró de la cuota
-# gratis de Gemini, después del episodio del día (ver scripts/redo_old.py).
+# gratis de Gemini, después del episodio del día, y hasta 15 portadas pendientes
+# (ver scripts/redo_old.py).
 on:
   schedule:
     - cron: "35 6 * * *"  # 03:35 en Tucumán
@@ -52,7 +53,13 @@ jobs:
       - name: Rehacer
         id: rehacer
         run: |
-          python scripts/redo_old.py "${{ inputs.modo || 'audio' }}" "${{ inputs.cantidad }}" | tee salida.txt
+          if [ "${{ github.event_name }}" = schedule ]; then
+            # Cada día: un audio y hasta 15 portadas (Cloudflare gratis da para unas 35 por día,
+            # y deja lugar para las portadas de los episodios nuevos).
+            { python scripts/redo_old.py audio 1; python scripts/redo_old.py portadas 15; } | tee salida.txt
+          else
+            python scripts/redo_old.py "${{ inputs.modo || 'audio' }}" "${{ inputs.cantidad }}" | tee salida.txt
+          fi
           if grep -qx CAMBIOS salida.txt; then echo "cambios=si" >> "$GITHUB_OUTPUT"; fi
 
       - name: Volver a publicar el feed
